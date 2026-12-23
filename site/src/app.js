@@ -15,6 +15,47 @@ function resetForm() {
 }
 function cancel() { attempt++; lock(); resetForm(); if(dialog.open) dialog.close(); }
 function openDialog() { resetForm(); if(!dialog.open) dialog.showModal(); input.focus(); }
+function routeLink(page, label, style) {
+  const link = node('a', label, style);
+  link.href = '#/' + page.id;
+  return link;
+}
+function addFilters(article, page) {
+  const search = node('input');
+  search.type = 'search';
+  search.autocomplete = 'off';
+  search.placeholder = '장소 검색';
+  search.setAttribute('aria-label', search.placeholder);
+  const select = node('select');
+  select.setAttribute('aria-label','분류');
+  const records = page.sections.flatMap(section => section.items);
+  for (const name of new Set(['전체', ...records.map(item => item.eyebrow)])) {
+    select.append(node('option', name));
+  }
+  const status = node('output');
+  const bar = node('div', undefined, 'filters');
+  bar.append(search, select, status);
+  article.querySelector('.hero').after(bar);
+  function filter() {
+    let count = 0;
+    const query = search.value.trim().toLowerCase();
+    article.querySelectorAll('.document-section').forEach((section, index) => {
+      let visible = false;
+      section.querySelectorAll('.card').forEach((card, i) => {
+        const group = page.sections[index];
+        const item = group.items[i];
+        card.hidden = (select.selectedIndex > 0 && item.eyebrow !== select.value)
+          || !(group.title + ' ' + item.title).toLowerCase().includes(query);
+        if (!card.hidden) { visible = true; count++; }
+      });
+      section.hidden = !visible;
+    });
+    status.textContent = count + '곳';
+  }
+  search.addEventListener('input', filter);
+  select.addEventListener('change', filter);
+  filter();
+}
 function render() {
   main.replaceChildren(); $('#navigation').replaceChildren();
   const doc = getDocument();
@@ -30,21 +71,43 @@ function render() {
     screen.append(button,node('p','열람은 이 탭에서만 유지됩니다.','lock-note')); main.append(screen); return;
   }
   const id = location.hash.slice(2);
+  const days = doc.pages.filter(p => p.layout === 'timeline');
   const page = doc.pages.find(x => x.id === id || x.sections.some(s => s.items.some(i => i.id === id))) || doc.pages[0];
-  for (const [index,p] of doc.pages.entries()) {
-    const a = node('a', `${String(index+1).padStart(2,'0')}  ${p.label}`);
+  for (const p of doc.pages) {
+    const a = node('a', p.label);
     a.href = '#/' + p.id;
     if (p === page) a.setAttribute('aria-current','page');
     $('#navigation').append(a);
   }
   const article = node('article', undefined, 'document ' + (page.layout || ''));
   const hero = node('section', undefined, 'hero');
-  const strap = node('div',undefined,'strap'); strap.append(node('span',page.kicker),node('span',doc.subtitle));
+  const strap = node('div',undefined,'strap'); strap.append(node('span',page.kicker),node('span',page.layout === 'timeline' ? page.label : doc.subtitle));
   hero.append(strap,node('h1',page.title),node('p',page.intro,'intro')); article.append(hero);
+  const home = doc.pages[0];
+  if (page === home && days.length) {
+    article.classList.add('cover');
+    const chapters = node('div', undefined, 'chapters');
+    days.forEach((day,index) => {
+      const link = routeLink(day, '', 'chapter');
+      link.append(node('strong', String(index+1).padStart(2,'0')), node('b', day.label),
+        node('h2',day.title + ' ↗'), node('p',day.intro));
+      chapters.append(link);
+    });
+    article.append(chapters);
+  }
+
   for (const [index,section] of page.sections.entries()) {
+    if (page === home && days.length && !section.items.length) {
+      article.append(node('p',section.body,'section-body'));
+      continue;
+    }
     const block = node('section',undefined,'document-section');
     const heading = node('div',undefined,'section-heading'); heading.append(node('span',String(index+1).padStart(2,'0'),'section-number'),node('h2',section.title));
-    block.append(heading,node('p',section.body,'section-body'));
+    if (page.layout === 'timeline') {
+      const aside = node('aside');
+      aside.append(node('h2', section.title),node('p', section.body));
+      block.append(aside);
+    } else block.append(heading,node('p',section.body,'section-body'));
     const grid = node('div',undefined,section.items.length===3 ? 'cards three' : 'cards');
     for (const item of section.items) {
       const card = node('article',undefined,'card');
@@ -56,7 +119,8 @@ function render() {
         rating.setAttribute('aria-label',`${page.ratingLabel || ''} ${item.rating}/3`);
         card.append(rating);
       }
-      card.append(node('p',item.eyebrow,'eyebrow'),node('h3',item.title));
+      if(item.eyebrow) card.append(node('p',item.eyebrow,'eyebrow'));
+      card.append(node('h3',item.title));
       if(item.meta) card.append(node('p',item.meta,'byline'));
       if(page.summaryLabel && item.id) card.append(node('p',page.summaryLabel,'summary-label'));
       const lines = node('div',undefined,'summary-lines');
@@ -73,10 +137,16 @@ function render() {
     }
     block.append(grid); article.append(block);
   }
-  const next = doc.pages[(doc.pages.indexOf(page)+1)%doc.pages.length];
-  const nextLink = node('a',next.label + ' →','next-page'); nextLink.href='#/'+next.id; article.append(nextLink);
+  if (page.layout === 'mapping') addFilters(article,page);
+  const pager = node('nav', undefined, 'pager');
+  const position = days.indexOf(page);
+  if (position > 0) pager.append(routeLink(days[position-1], '← ' + days[position-1].label));
+  if (page !== home) pager.append(routeLink(home, home.label));
+  const next = position >= 0 ? days[position+1] : page === home && days[0];
+  if (next) pager.append(routeLink(next, next.label + ' →'));
+  article.append(pager);
   main.append(article);
-  if(id !== page.id) {
+  if(page.sections.some(s => s.items.some(item => item.id === id))) {
     const target = document.getElementById(id);
     if(target) { target.tabIndex=-1;target.classList.add('selected');target.focus({preventScroll:true});target.scrollIntoView({block:'center'}); }
   }
@@ -90,6 +160,7 @@ $('#unlock-form').addEventListener('submit',async event=>{
   event.preventDefault(); const current=++attempt;
   let password=input.value; input.value=''; $('#unlock-error').textContent=''; $('#unlock-submit').disabled=true;
   try {
+    if (location.hash) history.replaceState(null,'',location.pathname + location.search);
     const pending=unlock(password); password=null;
     const ok=await pending;
     if(current!==attempt) return;

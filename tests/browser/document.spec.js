@@ -43,7 +43,7 @@ test('pending unlock cancellation, lifecycle, malformed and modified envelopes',
 });
 test('literal text rendering and no external requests before or after unlock',async({page})=>{
  const external=[];page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4173/'))external.push(true);});
- const fixture=structuredClone(doc);fixture.pages[0].sections[0].items[0].lines=['<img src=x onerror="window.injected=true">'];
+ const fixture=structuredClone(doc);fixture.pages[0].intro='<img src=x onerror="window.injected=true">';
  const body=await encrypt(fixture,password);
  await page.route('**/private.enc.json',r=>r.fulfill({contentType:'application/json',body:JSON.stringify(body)}));
  await page.goto('/');await open(page);await expect(page.locator('.document img')).toHaveCount(0);expect(await page.evaluate(()=>window.injected===undefined)).toBe(true);expect(await page.locator('.document').textContent().then(x=>x.includes('<img src=x'))).toBe(true);expect(external.length).toBe(0);
@@ -61,21 +61,34 @@ test('static subpath build, unlock and private-source exclusion',async({page})=>
  try{await page.goto('http://127.0.0.1:4175/for-fun/');await locked(page);await open(page);await page.locator('#navigation a').nth(doc.pages.length-1).click();await expect(page.locator('.document')).toHaveCount(1);await page.reload();await locked(page);for(const p of ['.private/details.json','.private/password.txt','src/trip.json'])expect((await page.request.get('http://127.0.0.1:4175/for-fun/'+p)).status()).toBe(404);}finally{await new Promise(r=>server.close(r));}
 });
 
-test('complete grouped document and cross-page references',async({page})=>{
+test('chapters, stops, filtered directory and return links',async({page})=>{
  await page.goto('/');await open(page);
- const first=doc.pages[0];
- const records=first.sections.flatMap(s=>s.items).filter(i=>i.id);
- expect(await page.locator('.card[id]').count()).toBe(records.length);
- expect(records.every(i=>i.lines.length===3)).toBe(true);
- expect(records.every(i=>typeof i.time==='string')).toBe(true);
- expect(await page.locator('.rating').count()).toBe(records.filter(i=>i.rating>0).length);
- await page.locator('#navigation a').nth(doc.pages.length-1).click();
- const references=doc.pages[doc.pages.length-1].sections.flatMap(s=>s.items).flatMap(i=>i.refs||[]);
- for(let i=0;i<references.length;i++){
-  await page.locator('.related-link').nth(i).click();
-  expect(await page.locator('.selected').getAttribute('id')===references[i].target).toBe(true);
-  expect(await page.locator('.selected').evaluate(el=>{const r=el.getBoundingClientRect();return r.top<innerHeight&&r.bottom>0;})).toBe(true);
-  await page.locator('#navigation a').nth(doc.pages.length-1).click();
+ const days=doc.pages.filter(p=>p.layout==='timeline');
+ await expect(page.locator('.chapter')).toHaveCount(days.length);
+ for(const [index,day] of days.entries()){
+  await page.locator('.chapter').nth(index).click();
+  const items=day.sections.flatMap(s=>s.items);
+  await expect(page.locator('.timeline .card')).toHaveCount(items.length);
+  for(const [i,item] of items.entries()){
+   const card=page.locator('.timeline .card').nth(i);
+   await expect(card.locator('.summary-lines p')).toHaveCount(item.lines.length);
+   await expect(card.locator('.source-link')).toHaveCount(item.links.length);
+   for(const [j,ref] of (item.refs||[]).entries()){
+    await card.locator('.related-link').nth(j).click();
+    const selected=page.locator('.selected');
+    await expect.poll(async()=>await selected.getAttribute('id')===ref.target).toBe(true);
+    await page.locator('.filters select').selectOption({index:1});
+    expect(await page.locator('.mapping .card:visible').count()>0).toBe(true);
+    await page.locator('.filters select').selectOption({index:0});
+    await page.locator('.filters input').fill('no-match-000');
+    await expect(page.locator('.mapping .card:visible')).toHaveCount(0);
+    await page.locator('.filters input').clear();
+    await selected.locator('.related-link').click();
+    await expect.poll(async()=>await selected.getAttribute('id')===item.id).toBe(true);
+    await expect(selected).toBeInViewport();
+   }
+  }
+  await page.locator('#navigation a').first().click();
  }
  await page.getByRole('switch').click();await locked(page);
 });
