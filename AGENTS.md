@@ -1,6 +1,6 @@
 # Private document site
 
-- Keep this a static, Korean-language site. The user replaced the travel site with a new private document; do not restore travel pages.
+- Keep this a static, Korean-language encrypted travel-planning document site. Reuse the current private document renderer; do not restore old public travel pages.
 - Encrypt the entire document: title, navigation labels, body, schedule, project context and source links. Public HTML/JS/CSS may contain only the generic lock shell and renderer. Do not put document content in source, attributes, URLs, metadata, logs, source maps, tests, or Git history.
 - `.private/` is local-only, ignored by Git, outside Vite's web root. Source JSON, passwords, backups and private review artifacts stay there. Serve/deploy only `dist/`, never the repository root. Public data must not import private source files.
 - Use Web Crypto PBKDF2-SHA-256 (600,000 iterations), random 16-byte salt and AES-256-GCM with fresh 12-byte IV. Authenticated decryption and schema validation fail closed.
@@ -10,3 +10,10 @@
 - Self-host JS/CSS. No third-party requests for document rendering. Preserve source attribution inside the encrypted document. Verify program details using official sources and record verification dates. Distinguish evidence from interpretation and proposals from approvals or bookings.
 - On privacy/build changes, run crypto and artifact-leak tests plus browser unlock/lock/reload/navigation/race tests, mobile layouts and static subpath hosting. Tests must not print private values or capture decrypted DOM in failure artifacts. Keep screenshots/trace/video disabled and close test pages before failure snapshot capture.
 - Preserve the existing deployment configuration. Do not send team messages, make reservations or purchase tickets.
+
+## Project-local skill
+
+- For travel planning, itinerary edits, research, template reuse, or a new trip in this directory, first read [private-travel-plan](skills/private-travel-plan/SKILL.md) and follow it together with these privacy rules.
+- The skill applies only to this repository. It describes reusable structure, not the current trip's private content. Read the current local document only as needed; never echo its contents or credentials to tool output.
+- Use `.private/details.json` as the local working document and `.private/password.txt` as the local credential source. Neither belongs in the skill, public examples, or Git. If only the encrypted document exists, decrypt locally with an authorized credential and validate before saving the local source; never guess missing content.
+- Current purpose is an encrypted travel-planning document. Historical README wording and the unrelated `lunch-prank-static-site` skill must not override this workflow.
