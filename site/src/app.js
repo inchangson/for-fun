@@ -1,3 +1,4 @@
+import { lockTitle, lockHint } from './lock-copy.js';
 import './styles.css';
 import { lock, unlock, isUnlocked, getDocument, subscribe } from './privacy.js';
 import { safeURL } from './crypto.js';
@@ -135,7 +136,7 @@ function render() {
   // Keep browser title generic: decrypted titles must not enter browser history.
   if (!doc) {
     const screen = node('section', undefined, 'locked-screen');
-    screen.append(node('p','ENCRYPTED / PRIVATE ACCESS','eyebrow'),node('div','↗','lock-art'),node('h1','함께 볼 자료,\n안전하게 보관했습니다.'),node('p','비밀번호를 입력하면 전체 자료를 볼 수 있습니다.','locked-description'));
+    screen.append(node('p','ENCRYPTED / PRIVATE ACCESS','eyebrow'),node('div','↗','lock-art'),node('h1',lockTitle),node('p',lockHint,'lock-hint'),node('p','비밀번호를 입력하면 전체 자료를 볼 수 있습니다.','locked-description'));
     const button = node('button','자료 열기 ↗','primary'); button.addEventListener('click',openDialog);
     screen.append(button,node('p','열람은 이 탭에서만 유지됩니다.','lock-note')); main.append(screen); return;
   }

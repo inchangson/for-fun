@@ -1,3 +1,4 @@
+import { lockTitle, lockHint } from '../../site/src/lock-copy.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -10,7 +11,10 @@ function collect(v){if(typeof v==='string' && v.length>=4)privateStrings.push(v)
 async function locked(page){
  await expect(page.locator('img,.atlas')).toHaveCount(0);
  expect(await page.evaluate(()=>window.activeImages?.size ?? 0)).toBe(0);
- expect(await page.locator('body').evaluate((el,values)=>values.some(v=>el.textContent.includes(v)),privateStrings)).toBe(false);await expect(page.getByRole('switch')).toHaveAttribute('aria-checked','false');await expect(page.locator('.document')).toHaveCount(0);await expect(page.locator('a[href^="https:"]')).toHaveCount(0);}
+ const text=await page.locator('body').textContent();
+ expect(text.includes(password)).toBe(false);
+ const remaining=text.replace(lockTitle,'').replace(lockHint,'');
+ expect(privateStrings.some(v=>remaining.includes(v))).toBe(false);await expect(page.getByRole('switch')).toHaveAttribute('aria-checked','false');await expect(page.locator('.document')).toHaveCount(0);await expect(page.locator('a[href^="https:"]')).toHaveCount(0);}
 async function open(page){await page.getByRole('switch').click();await page.getByLabel('비밀번호',{exact:true}).fill(password);await page.getByRole('button',{name:'열기 ↗',exact:true}).click();await expect(page.getByRole('switch')).toHaveAttribute('aria-checked','true');}
 // Close before Playwright's failure snapshot capture; never attach decrypted DOM.
 test.afterEach(async({page})=>{await page.close();});

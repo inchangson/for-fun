@@ -96,3 +96,6 @@
   .atlas-tools button {font-size:12px;padding:7px}
   .chapters {margin-top:20px}
 }
+
+.locked-screen h1 {font-size:clamp(20px, 7vw, 51px);margin-bottom:8px}
+.lock-hint {margin:0 0 24px;font-size:clamp(16px, 4vw, 22px)}
