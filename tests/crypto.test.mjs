@@ -20,3 +20,31 @@ test('Record metadata and references fail closed when malformed or unresolved',(
  assert.ok(validPrivateData(base));
  for(const mutate of [d=>d.pages[0].layout='unknown',d=>d.pages[0].sections[0].items[0].rating=4,d=>d.pages[0].sections[0].items[0].rating='3',d=>d.pages[0].sections[0].items[0].refs[0].target='c'.repeat(32),d=>d.pages[0].sections[0].items.push(d.pages[0].sections[0].items[0]),d=>d.pages[0].sections[0].items[0].id=d.pages[0].id,d=>d.pages[0].summaryLabel={}]){const value=structuredClone(base);mutate(value);assert.equal(validPrivateData(value),false);}
 });
+test('private media require WebP, safe attribution and distinct resolved IDs',()=>{
+ const d=structuredClone(data);
+ const id='d'.repeat(32);
+ const bytes='UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+ d.media=[{id,bytes,caption:'Demo',credit:'Example',source:'https://example.org/'}];
+ Object.assign(d.pages[0],{photo:id,maps:[id],layout:'timeline'});
+ d.pages[0].sections[0].items[0].photo=id;
+ assert.equal(validPrivateData(d),true);
+ for(const mutate of [
+  x=>x.media=null,x=>x.media.push(x.media[0]),x=>x.media[0].id=x.pages[0].id,
+  x=>x.media[0].source='https://user@example.org',x=>x.media[0].credit='',
+  x=>x.media[0].bytes='data:image/svg+xml;base64,AA==',x=>x.media[0].bytes=bytes.slice(4),
+  x=>x.pages[0].photo='https://example.org',x=>x.pages[0].maps=['f'.repeat(32)],
+  x=>x.pages[0].sections[0].items[0].photo='c'.repeat(32)
+ ]){
+  const copy=structuredClone(d);mutate(copy);assert.equal(validPrivateData(copy),false);
+ }
+});
+test('binary image and map sources are excluded from public files',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'media-audit-'));
+ try{
+  for(const file of ['sample.webp','sample.geojson']){
+   await writeFile(path.join(dir,file),'demo');
+   await assert.rejects(audit(dir),/Forbidden file/);
+   await rm(path.join(dir,file));
+  }
+ } finally {await rm(dir,{recursive:true,force:true});}
+});

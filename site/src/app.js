@@ -20,6 +20,72 @@ function routeLink(page, label, style) {
   link.href = '#/' + page.id;
   return link;
 }
+function externalLink(label, url, style) {
+  const link = node('a', label + ' ↗', style);
+  link.href = safeURL(url);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.referrerPolicy = 'no-referrer';
+  return link;
+}
+
+// Only opaque, short-lived blob URLs reach the DOM.
+const imageURLs = new Map();
+function picture(record) {
+  if (!imageURLs.has(record.id)) {
+    const binary = atob(record.bytes);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    imageURLs.set(record.id, URL.createObjectURL(new Blob([bytes], {type:'image/webp'})));
+  }
+  const img = node('img');
+  img.alt = '';
+  img.src = imageURLs.get(record.id);
+  img.addEventListener('error', () => {
+    const parent = img.parentElement;
+    if (parent?.matches('.map-preview, .venue-photo')) parent.remove();
+    else {
+      parent?.classList.remove('illustrated');
+      img.remove();
+    }
+  }, {once:true});
+  return img;
+}
+function credit(record) {
+  const line = node('div', undefined, 'credit');
+  line.append(node('span', record.caption));
+  line.append(record.source ? externalLink(record.credit, record.source) : node('span',record.credit));
+  return line;
+}
+function showMap(record) {
+  const modal = node('dialog', undefined, 'atlas');
+  const toolbar = node('div', undefined, 'atlas-tools');
+  const zoom = node('button','확대');
+  const close = node('button','닫기');
+  const off = node('button',$('#toggle-state').textContent);
+  const viewport = node('div',undefined,'atlas-view');
+  viewport.tabIndex = 0;
+  viewport.append(picture(record));
+  zoom.onclick = () => {
+    const large = viewport.classList.toggle('large');
+    zoom.textContent = large ? '화면에 맞추기' : '확대';
+  };
+  close.onclick = () => modal.close();
+  off.onclick = cancel;
+  toolbar.append(zoom,off,close);
+  modal.append(toolbar, viewport, credit(record));
+  modal.addEventListener('close', () => modal.remove(), {once:true});
+  main.append(modal);
+  modal.showModal();
+}
+function mapPreview(record) {
+  const figure = node('figure',undefined,'map-figure');
+  const button = node('button',undefined,'map-preview');
+  button.append(picture(record),node('span','확대 ⤢'));
+  button.onclick = () => showMap(record);
+  figure.append(button,credit(record));
+  return figure;
+}
 function addFilters(article, page) {
   const search = node('input');
   search.type = 'search';
@@ -57,7 +123,10 @@ function addFilters(article, page) {
   filter();
 }
 function render() {
+  main.querySelector('dialog')?.close();
   main.replaceChildren(); $('#navigation').replaceChildren();
+  imageURLs.forEach(url => URL.revokeObjectURL(url));
+  imageURLs.clear();
   const doc = getDocument();
   $('#privacy-toggle').setAttribute('aria-checked', String(!!doc));
   $('#toggle-state').textContent = doc ? 'ON · 잠그기' : 'OFF';
@@ -84,11 +153,21 @@ function render() {
   const strap = node('div',undefined,'strap'); strap.append(node('span',page.kicker),node('span',page.layout === 'timeline' ? page.label : doc.subtitle));
   hero.append(strap,node('h1',page.title),node('p',page.intro,'intro')); article.append(hero);
   const home = doc.pages[0];
+  const media = new Map(doc.media?.map(m => [m.id,m]));
+  const used = new Set();
+  function attach(parent, id) {
+    if (!id) return;
+    used.add(id);
+    parent.classList.add('illustrated');
+    parent.prepend(picture(media.get(id)));
+  }
+  attach(hero,page.photo);
   if (page === home && days.length) {
     article.classList.add('cover');
     const chapters = node('div', undefined, 'chapters');
     days.forEach((day,index) => {
       const link = routeLink(day, '', 'chapter');
+      attach(link,day.photo);
       link.append(node('strong', String(index+1).padStart(2,'0')), node('b', day.label),
         node('h2',day.title + ' ↗'), node('p',day.intro));
       chapters.append(link);
@@ -98,20 +177,27 @@ function render() {
 
   for (const [index,section] of page.sections.entries()) {
     if (page === home && days.length && !section.items.length) {
-      article.append(node('p',section.body,'section-body'));
+      if (section.body) article.append(node('p',section.body,'section-body'));
       continue;
     }
     const block = node('section',undefined,'document-section');
     const heading = node('div',undefined,'section-heading'); heading.append(node('span',String(index+1).padStart(2,'0'),'section-number'),node('h2',section.title));
     if (page.layout === 'timeline') {
       const aside = node('aside');
-      aside.append(node('h2', section.title),node('p', section.body));
+      aside.append(node('h2', section.title));
+      if (section.body) aside.append(node('p', section.body));
+      if (!index) for (const key of page.maps || []) aside.append(mapPreview(media.get(key)));
       block.append(aside);
     } else block.append(heading,node('p',section.body,'section-body'));
     const grid = node('div',undefined,section.items.length===3 ? 'cards three' : 'cards');
     for (const item of section.items) {
       const card = node('article',undefined,'card');
       if(item.id) card.id = item.id;
+      if (item.photo) {
+        const frame = node('div',undefined,'venue-photo');
+        attach(frame,item.photo);
+        card.append(frame);
+      }
       if(item.time) card.append(node('p',item.time,'item-time'));
       if(item.rating) {
         card.classList.add('recommended');
@@ -131,13 +217,19 @@ function render() {
       }
       for (const link of item.links) {
         const url = safeURL(link.url); if (!url) continue;
-        const a = node('a', link.label + ' ↗','source-link'); a.href=url; a.target='_blank'; a.rel='noopener noreferrer'; a.referrerPolicy='no-referrer'; card.append(a);
+        card.append(externalLink(link.label,url,'source-link'));
       }
       grid.append(card);
     }
     block.append(grid); article.append(block);
   }
   if (page.layout === 'mapping') addFilters(article,page);
+  if (used.size) {
+    const sources = node('details', undefined, 'credits');
+    sources.append(node('summary','사진 출처'));
+    for (const key of used) sources.append(credit(media.get(key)));
+    article.append(sources);
+  }
   const pager = node('nav', undefined, 'pager');
   const position = days.indexOf(page);
   if (position > 0) pager.append(routeLink(days[position-1], '← ' + days[position-1].label));

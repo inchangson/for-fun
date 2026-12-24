@@ -3,7 +3,7 @@ import path from 'node:path';
 export async function audit(root='dist',forbidden=[]){
   const files=[];async function walk(dir){for(const entry of await readdir(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())await walk(file);else files.push(file);}}await walk(root);
   for(const file of files){
-    if(/(?:\.xlsx?$|\.map$|(?:^|\/)\.private\/|password\.txt|source\.json|details\.json)/i.test(file))throw new Error('Forbidden file in web artifact');
+    if(/(?:\.(?:xlsx?|map|webp|jpe?g|png|gif|svg|avif|heic|pbf|geojson|gpkg)$|(?:^|\/)\.private\/|password\.txt|source\.json|details\.json)/i.test(file))throw new Error('Forbidden file in web artifact');
     const content=await readFile(file,'utf8');
     if(forbidden.some(value=>value && content.includes(value)))throw new Error('Private plaintext detected in web artifact (value omitted)');
   }

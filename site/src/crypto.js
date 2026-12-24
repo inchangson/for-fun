@@ -1,6 +1,22 @@
 export const ITERATIONS = 600000;
 function encode(bytes) { return btoa(String.fromCharCode(...bytes)); }
-function decode(str) { return Uint8Array.from(atob(str), c => c.charCodeAt(0)); }
+function decode(str) {
+  const raw = atob(str);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+function webp(value) {
+  if (typeof value !== 'string' || value.length < 32 || value.length > 4_000_000 ||
+      value.length % 4 || /[^A-Za-z0-9+/=]/.test(value)) return false;
+  try {
+    const bytes = decode(value);
+    const header = String.fromCharCode(...bytes.subarray(0, 16));
+    return header.startsWith('RIFF') && /^WEBPVP8[ LX]$/.test(header.slice(8)) &&
+      new DataView(bytes.buffer).getUint32(4, true) === bytes.length - 8;
+  } catch { return false; }
+}
 async function derive(password, salt, usages) {
   const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:ITERATIONS, hash:'SHA-256'}, material, {name:'AES-GCM', length:256}, false, usages);
@@ -39,10 +55,20 @@ export function validPrivateData(data) {
   const valid = !!data && data.version === 1 && text(data.title) && text(data.subtitle) &&
     list(data.pages, page) && data.pages.length > 0 && new Set(data.pages.map(x => x.id)).size === data.pages.length;
   if (!valid) return false;
+  const media = data.media === undefined ? [] : data.media;
+  if (!list(media, m => m && opaque(m.id) && text(m.caption) && m.caption.trim() &&
+    text(m.credit) && m.credit.trim() && (m.source === undefined || text(m.source) && safeURL(m.source)) &&
+    webp(m.bytes))) return false;
+  const images = new Set(media.map(m => m.id));
+  const known = id => images.has(id);
   const items = data.pages.flatMap(p => p.sections.flatMap(s => s.items));
-  const ids = items.filter(i => i.id).map(i => i.id);
-  return new Set([...data.pages.map(p => p.id), ...ids]).size === data.pages.length + ids.length &&
-    items.every(i => !i.refs || i.refs.every(r => ids.includes(r.target)));
+  const ids = new Set(items.filter(i => i.id).map(i => i.id));
+  const records = [...data.pages, ...items];
+  const all = records.filter(x => x.id).concat(media);
+  return new Set(all.map(x => x.id)).size === all.length &&
+    records.every(x => x.photo === undefined || known(x.photo)) &&
+    data.pages.every(p => p.maps === undefined || p.layout === 'timeline' && list(p.maps, known)) &&
+    items.every(i => !i.refs || i.refs.every(r => ids.has(r.target)));
 }
 export function safeURL(value) {
   try { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : null; } catch { return null; }
